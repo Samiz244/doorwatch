@@ -12,7 +12,11 @@ headlights.
 - Smart activity detection, not face recognition
 - The system notices activity and records it
 - The homeowner decides who someone is and what they did
-- Each event is saved with a timestamp, snapshot, and short clip
+- Each event is a bookmark on one continuous saved-video timeline,
+  saved with a timestamp and snapshot
+- On the player, an event shows as a yellow highlighted segment;
+  tapping it jumps to that moment, and playback continues past the
+  event end unless paused
 - Events are kept for two weeks, oldest deleted first
 - Person and car events send an immediate notification
 - Animal events are added to the activity list
@@ -45,7 +49,7 @@ snapshots. Event data stays local and is never committed.
 ## Roadmap
 
 - [x] Detect activity in a test video
-- [x] Save timestamped events with snapshots and clips
+- [x] Save timestamped events with snapshots and timeline bookmarks
 - [ ] Live camera view
 - [ ] Secure live view and notifications for the homeowner
 - [ ] Raspberry Pi version
