@@ -23,9 +23,18 @@ headlights.
 - Footage and event data stay private and are never committed
 - This public repo contains code only
 
+## Run detection on a video
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python src/detect_video.py data/test_videos/person_delivery.mp4 data/output/person_delivery_annotated.mp4
+```
+
 ## Roadmap
 
-- [ ] Detect activity in a test video
+- [x] Detect activity in a test video
 - [ ] Save timestamped events with snapshots and clips
 - [ ] Live camera view
 - [ ] Secure live view and notifications for the homeowner
