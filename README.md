@@ -32,10 +32,20 @@ pip install -r requirements.txt
 python src/detect_video.py data/test_videos/person_delivery.mp4 data/output/person_delivery_annotated.mp4
 ```
 
+## Detect events in a video
+
+Group detections into timestamped events with a snapshot per event.
+An event ends after the subject has been gone for more than 5 seconds.
+
+    python src/detect_events.py data/test_videos/person_delivery.mp4
+
+Events are saved to `data/events/<video-name>/events.json` with
+snapshots. Event data stays local and is never committed.
+
 ## Roadmap
 
 - [x] Detect activity in a test video
-- [ ] Save timestamped events with snapshots and clips
+- [x] Save timestamped events with snapshots and clips
 - [ ] Live camera view
 - [ ] Secure live view and notifications for the homeowner
 - [ ] Raspberry Pi version
