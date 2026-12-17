@@ -1,4 +1,4 @@
-"""DoorWatch: turn per-frame detections into timestamped events."""
+"""DoorWatch: turn per-frame detections in a video into timestamped events."""
 
 import argparse
 import json
@@ -8,11 +8,7 @@ import cv2
 from ultralytics import YOLO
 
 from detect_video import CONFIDENCE, MODEL_NAME, TARGET_CLASSES
-
-GAP_SECONDS = 5.0  # gone longer than this = event over
-MIN_TYPE_FRAMES = 15  # a type must appear this many frames to label the event
-MIN_TYPE_SHARE = 0.20  # type must reach 20% of the dominant type's frames
-TYPE_ORDER = ["person", "car", "cat", "dog"]
+from event_tracker import EventTracker
 
 
 def detect_events(input_path: Path, output_dir: Path) -> list[dict]:
@@ -28,36 +24,17 @@ def detect_events(input_path: Path, output_dir: Path) -> list[dict]:
     fps = capture.get(cv2.CAP_PROP_FPS) or 30
     capture.release()
 
+    tracker = EventTracker()
     events: list[dict] = []
-    active: dict | None = None
 
-    def close_event() -> None:
-        nonlocal active
-        if active is None:
+    def save_event(event: dict | None) -> None:
+        if event is None:
             return
-        event_id = len(events) + 1
-        snapshot_name = f"event_{event_id:03d}.jpg"
-        cv2.imwrite(str(output_dir / snapshot_name), active["snapshot"])
-        dominant_frames = max(active["type_frames"].values(), default=0)
-        min_frames = max(MIN_TYPE_FRAMES, MIN_TYPE_SHARE * dominant_frames)
-        events.append(
-            {
-                "id": event_id,
-                "types": [
-                    t
-                    for t in TYPE_ORDER
-                    if active["type_frames"].get(t, 0) >= min_frames
-                ]
-                or [t for t in TYPE_ORDER if t in active["type_frames"]],
-                "type_frames": active["type_frames"],
-                "start_seconds": round(active["start"], 2),
-                "end_seconds": round(active["last_seen"], 2),
-                "peak_confidence": round(active["peak_confidence"], 3),
-                "snapshot": snapshot_name,
-                "video": str(input_path),
-            }
-        )
-        active = None
+        snapshot_name = f"event_{event['id']:03d}.jpg"
+        cv2.imwrite(str(output_dir / snapshot_name), event.pop("snapshot_frame"))
+        event["snapshot"] = snapshot_name
+        event["video"] = str(input_path)
+        events.append(event)
 
     results = model.predict(
         source=str(input_path),
@@ -68,34 +45,16 @@ def detect_events(input_path: Path, output_dir: Path) -> list[dict]:
     )
 
     for frame_number, result in enumerate(results):
-        now = frame_number / fps
         detections = [
             (result.names[int(class_id)], float(confidence))
             for class_id, confidence in zip(
                 result.boxes.cls.tolist(), result.boxes.conf.tolist()
             )
         ]
+        annotated = result.plot() if detections else None
+        save_event(tracker.update(frame_number / fps, detections, annotated))
 
-        if detections:
-            if active is None:
-                active = {
-                    "start": now,
-                    "last_seen": now,
-                    "type_frames": {},
-                    "peak_confidence": 0.0,
-                    "snapshot": None,
-                }
-            active["last_seen"] = now
-            for name in {name for name, _ in detections}:
-                active["type_frames"][name] = active["type_frames"].get(name, 0) + 1
-            best_confidence = max(confidence for _, confidence in detections)
-            if best_confidence > active["peak_confidence"]:
-                active["peak_confidence"] = best_confidence
-                active["snapshot"] = result.plot()
-        elif active is not None and now - active["last_seen"] > GAP_SECONDS:
-            close_event()
-
-    close_event()
+    save_event(tracker.close())
 
     events_path = output_dir / "events.json"
     events_path.write_text(json.dumps(events, indent=2), encoding="utf-8")
