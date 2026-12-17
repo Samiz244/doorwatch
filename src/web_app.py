@@ -1,11 +1,12 @@
-"""DoorWatch: iPhone-friendly live view and event list on home Wi-Fi.
+"""DoorWatch: iPhone-friendly live view, event list, and playback.
 
-Run on the camera computer, open http://<computer-ip>:5000 on a phone
+Run on the camera computer, open http://<computer-ip>:5050 on a phone
 connected to the same Wi-Fi. Home network only - do not expose this
 server to the public internet; it has no login yet.
 """
 
 import json
+import signal
 import threading
 import time
 from datetime import datetime, timedelta
@@ -14,9 +15,11 @@ from pathlib import Path
 import cv2
 from flask import Flask, Response, jsonify, send_from_directory
 from ultralytics import YOLO
+from werkzeug.serving import make_server
 
-from detect_video import CONFIDENCE, MODEL_NAME, TARGET_CLASSES
+from detect_video import CAMERA_INDEX, CONFIDENCE, MODEL_NAME, TARGET_CLASSES
 from event_tracker import EventTracker
+from recorder import SegmentRecorder
 
 app = Flask(__name__)
 
@@ -25,7 +28,10 @@ SESSION_START_MONO = time.monotonic()
 SESSION_DIR = Path("data/live") / SESSION_START_WALL.strftime("%Y%m%d-%H%M%S")
 SESSION_DIR.mkdir(parents=True, exist_ok=True)
 
+recorder = SegmentRecorder(SESSION_DIR, SESSION_START_WALL)
+
 state_lock = threading.Lock()
+stop_event = threading.Event()
 latest_jpeg: bytes | None = None
 events: list[dict] = []
 event_active = False
@@ -36,10 +42,14 @@ def save_event(event: dict | None) -> None:
         return
     snapshot_name = f"event_{event['id']:03d}.jpg"
     cv2.imwrite(str(SESSION_DIR / snapshot_name), event.pop("snapshot_frame"))
-    start_wall = SESSION_START_WALL + timedelta(seconds=event.pop("start_seconds"))
-    end_wall = SESSION_START_WALL + timedelta(seconds=event.pop("end_seconds"))
+    start_seconds = event.pop("start_seconds")
+    end_seconds = event.pop("end_seconds")
+    start_wall = SESSION_START_WALL + timedelta(seconds=start_seconds)
+    end_wall = SESSION_START_WALL + timedelta(seconds=end_seconds)
     event["start_time"] = start_wall.isoformat(timespec="seconds")
     event["end_time"] = end_wall.isoformat(timespec="seconds")
+    event["recording_start"] = recorder.locate(start_seconds)
+    event["recording_end"] = recorder.locate(end_seconds)
     event["snapshot"] = snapshot_name
     with state_lock:
         events.append(event)
@@ -53,14 +63,14 @@ def save_event(event: dict | None) -> None:
 def camera_loop() -> None:
     global latest_jpeg, event_active
     model = YOLO(MODEL_NAME)
-    capture = cv2.VideoCapture(0)
+    capture = cv2.VideoCapture(CAMERA_INDEX)
     if not capture.isOpened():
         raise RuntimeError("Could not open camera. Check macOS camera permission.")
 
     tracker = EventTracker()
     print(f"Camera running. Events save to {SESSION_DIR}.")
     try:
-        while True:
+        while not stop_event.is_set():
             ok, frame = capture.read()
             if not ok:
                 time.sleep(0.1)
@@ -76,6 +86,7 @@ def camera_loop() -> None:
                 )
             ]
             elapsed = time.monotonic() - SESSION_START_MONO
+            recorder.write(frame, elapsed)
             save_event(tracker.update(elapsed, detections, annotated))
 
             status = "EVENT ACTIVE" if tracker.is_active else "No event"
@@ -91,6 +102,7 @@ def camera_loop() -> None:
                     event_active = tracker.is_active
     finally:
         save_event(tracker.close())
+        recorder.close()
         capture.release()
 
 
@@ -108,8 +120,16 @@ PAGE = """<!doctype html>
   #status.active { background: #7f1d1d; }
   #live { width: 100%; display: block; }
   h2 { margin: 18px 16px 8px; font-size: 18px; }
+  #player-section { margin: 0 16px; }
+  #player { width: 100%; border-radius: 12px; background: #000; }
+  #player-note { color: #f7c948; min-height: 20px; }
+  #timeline { position: relative; height: 18px; background: #333;
+              border-radius: 9px; margin-top: 8px; }
+  #event-segment { position: absolute; top: 0; height: 100%;
+                   background: #f7c948; border-radius: 9px; }
+  #playhead { position: absolute; top: -2px; width: 3px; height: 22px; background: #fff; }
   .event { display: flex; gap: 12px; margin: 10px 16px; padding: 10px;
-           background: #1f2937; border-radius: 12px; align-items: center; }
+           background: #1f2937; border-radius: 12px; align-items: center; cursor: pointer; }
   .event img { width: 96px; border-radius: 8px; }
   .types { font-size: 18px; font-weight: 700; text-transform: capitalize; }
   .times { color: #cbd5e1; margin-top: 4px; }
@@ -120,22 +140,89 @@ PAGE = """<!doctype html>
 <header>DoorWatch</header>
 <div id="status">Connecting...</div>
 <img id="live" src="/video_feed" alt="Live camera view">
+<section id="player-section" hidden>
+  <h2 id="player-title">Event playback</h2>
+  <video id="player" controls playsinline></video>
+  <div id="timeline">
+    <div id="event-segment"></div>
+    <div id="playhead"></div>
+  </div>
+  <p id="player-note"></p>
+</section>
 <h2>Events</h2>
 <div id="events"><p class="empty">No events yet.</p></div>
 <script>
+let latestEvents = [];
+const player = document.getElementById('player');
+const segmentBar = document.getElementById('event-segment');
+const playhead = document.getElementById('playhead');
+const timeline = document.getElementById('timeline');
+const note = document.getElementById('player-note');
+
+async function openEvent(event) {
+  document.getElementById('player-section').hidden = false;
+  document.getElementById('player-title').textContent =
+    'Event #' + event.id + ' - ' + event.types.join(', ');
+  document.getElementById('player-section').scrollIntoView({behavior: 'smooth'});
+
+  if (!event.recording_start) {
+    note.textContent = 'This event has no recording. Tap a newer event.';
+    return;
+  }
+  if (!event.recording_ready) {
+    note.textContent = 'Recording segment is still finishing. Retrying...';
+    setTimeout(async () => {
+      const data = await (await fetch('/api/events')).json();
+      const fresh = data.events.find(e => e.id === event.id);
+      if (fresh) openEvent(fresh);
+    }, 3000);
+    return;
+  }
+
+  note.textContent = '';
+  player.src = '/recordings/' + event.recording_start.segment;
+  player.onloadedmetadata = () => {
+    const duration = player.duration;
+    const start = event.recording_start.offset_seconds;
+    const end = (event.recording_end &&
+      event.recording_end.segment === event.recording_start.segment)
+      ? event.recording_end.offset_seconds : duration;
+    segmentBar.style.left = (start / duration * 100) + '%';
+    segmentBar.style.width = ((end - start) / duration * 100) + '%';
+    player.currentTime = start;
+    player.play();
+  };
+  player.onerror = () => {
+    note.textContent = 'Video failed to load. Check the server terminal.';
+  };
+}
+
+player.ontimeupdate = () => {
+  if (player.duration) {
+    playhead.style.left = (player.currentTime / player.duration * 100) + '%';
+  }
+};
+
+timeline.onclick = (e) => {
+  if (!player.duration) return;
+  const rect = timeline.getBoundingClientRect();
+  player.currentTime = (e.clientX - rect.left) / rect.width * player.duration;
+};
+
 async function refresh() {
   try {
     const data = await (await fetch('/api/events')).json();
     const status = document.getElementById('status');
     status.textContent = data.event_active ? 'EVENT ACTIVE' : 'No event';
     status.className = data.event_active ? 'active' : '';
+    latestEvents = data.events.slice().reverse();
     const box = document.getElementById('events');
-    if (!data.events.length) {
+    if (!latestEvents.length) {
       box.innerHTML = '<p class="empty">No events yet.</p>';
       return;
     }
-    box.innerHTML = data.events.slice().reverse().map(e => `
-      <div class="event">
+    box.innerHTML = latestEvents.map((e, index) => `
+      <div class="event" onclick="openEvent(latestEvents[${index}])">
         <img src="/snapshots/${e.snapshot}" alt="Event snapshot">
         <div>
           <div class="types">${e.types.join(', ')}</div>
@@ -156,7 +243,9 @@ setInterval(refresh, 2000);
 
 @app.route("/")
 def index():
-    return PAGE
+    response = Response(PAGE, mimetype="text/html")
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.route("/video_feed")
@@ -177,8 +266,17 @@ def video_feed():
 
 @app.route("/api/events")
 def api_events():
+    current_segment = recorder.segments[-1]["filename"] if recorder.segments else None
     with state_lock:
-        return jsonify({"event_active": event_active, "events": list(events)})
+        result = []
+        for event in events:
+            item = dict(event)
+            start = item.get("recording_start")
+            item["recording_ready"] = bool(
+                start and start["segment"] != current_segment
+            )
+            result.append(item)
+        return jsonify({"event_active": event_active, "events": result})
 
 
 @app.route("/snapshots/<path:filename>")
@@ -186,6 +284,26 @@ def snapshots(filename):
     return send_from_directory(SESSION_DIR.resolve(), filename)
 
 
+@app.route("/recordings/<path:filename>")
+def recordings(filename):
+    return send_from_directory(
+        SESSION_DIR.resolve(), filename, conditional=True
+    )
+
+
 if __name__ == "__main__":
-    threading.Thread(target=camera_loop, daemon=True).start()
-    app.run(host="0.0.0.0", port=5050, threaded=True)
+    camera_thread = threading.Thread(target=camera_loop, daemon=True)
+    camera_thread.start()
+    server = make_server("0.0.0.0", 5050, app, threaded=True)
+
+    def handle_stop(signum, frame):
+        print("Stopping: closing event and finalizing recording...")
+        stop_event.set()
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGINT, handle_stop)
+    print("DoorWatch live view: http://<this-computer-address>:5050")
+    print(f"Session data: {SESSION_DIR}")
+    server.serve_forever()
+    camera_thread.join(timeout=5)
+    print("Stopped cleanly.")

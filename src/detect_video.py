@@ -12,7 +12,7 @@ from ultralytics import YOLO
 MODEL_NAME = "yolo26n.pt"
 TARGET_CLASSES = [0, 2, 15, 16]  # person, car, cat, dog (COCO class ids)
 CONFIDENCE = 0.40
-
+CAMERA_INDEX= 0
 
 def detect_video(input_path: Path, output_path: Path) -> Counter:
     # Stop early if the input video file does not exist
