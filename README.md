@@ -36,6 +36,17 @@ pip install -r requirements.txt
 python src/detect_video.py data/test_videos/person_delivery.mp4 data/output/person_delivery_annotated.mp4
 ```
 
+## Live view on your phone
+
+Run the local web server on the camera computer, then open
+`http://<computer-ip>:5050` on a phone on the same Wi-Fi.
+The page shows the live annotated view, event status, and the
+event list with snapshots. Home network only: this server has
+no login yet and must not be exposed to the public internet.
+
+    python src/web_app.py
+
+    
 ## Detect events in a video
 
 Group detections into timestamped events with a snapshot per event.
