@@ -46,7 +46,7 @@ no login yet and must not be exposed to the public internet.
 
     python src/web_app.py
 
-    
+
 ## Detect events in a video
 
 Group detections into timestamped events with a snapshot per event.
@@ -61,6 +61,6 @@ snapshots. Event data stays local and is never committed.
 
 - [x] Detect activity in a test video
 - [x] Save timestamped events with snapshots and timeline bookmarks
-- [ ] Live camera view
+- [x] Live camera view
 - [ ] Secure live view and notifications for the homeowner
 - [ ] Raspberry Pi version
