@@ -40,13 +40,6 @@ python src/detect_video.py data/test_videos/person_delivery.mp4 data/output/pers
 
 Run the local web server on the camera computer, then open
 `http://<computer-ip>:5050` on a phone on the same Wi-Fi.
-The page shows the live annotated view, event status, and the
-event list with snapshots. Home network only: this server has
-no login yet and must not be exposed to the public internet.
-
-    python src/web_app.py
-
-
 The page shows the live annotated view. The Events page lists
 timestamped events with snapshots; tapping one opens the recorded
 video at that moment, with the event shown as a yellow segment on
@@ -54,6 +47,11 @@ the timeline. Playback continues past the event end unless paused.
 Recording is clean video at 640x360, 5 fps, in rotating segments,
 about 6 GB per day. Home network only: this server has no login
 yet and must not be exposed to the public internet.
+
+    python src/web_app.py
+
+
+
 
 
 ## Detect events in a video
