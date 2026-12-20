@@ -6,9 +6,9 @@ from pathlib import Path
 import cv2
 
 SEGMENT_SECONDS = 60  # short for testing; raise to 300 for real use
-RECORD_FPS = 10
-RECORD_WIDTH = 1280
-RECORD_HEIGHT = 720
+RECORD_FPS = 5
+RECORD_WIDTH = 640
+RECORD_HEIGHT = 360
 
 
 class SegmentRecorder:
@@ -57,21 +57,22 @@ class SegmentRecorder:
             self._next_write_at = elapsed + 1.0 / RECORD_FPS
 
     def locate(self, elapsed: float) -> dict | None:
-        """Which segment file contains this second, and at what offset."""
-        found = None
+        if not self.segments:
+            return None
+        found = self.segments[0]
         for segment in self.segments:
             if segment["start_seconds"] <= elapsed:
                 found = segment
             else:
                 break
-        if found is None:
-            return None
         return {
             "segment": found["filename"],
-            "offset_seconds": round(elapsed - found["start_seconds"], 2),
+            "offset_seconds": round(max(0.0, elapsed - found["start_seconds"]), 2),
         }
 
     def close(self) -> None:
         if self._writer is not None:
             self._writer.release()
             self._writer = None
+
+            

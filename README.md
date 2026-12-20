@@ -47,6 +47,15 @@ no login yet and must not be exposed to the public internet.
     python src/web_app.py
 
 
+The page shows the live annotated view. The Events page lists
+timestamped events with snapshots; tapping one opens the recorded
+video at that moment, with the event shown as a yellow segment on
+the timeline. Playback continues past the event end unless paused.
+Recording is clean video at 640x360, 5 fps, in rotating segments,
+about 6 GB per day. Home network only: this server has no login
+yet and must not be exposed to the public internet.
+
+
 ## Detect events in a video
 
 Group detections into timestamped events with a snapshot per event.
@@ -62,5 +71,5 @@ snapshots. Event data stays local and is never committed.
 - [x] Detect activity in a test video
 - [x] Save timestamped events with snapshots and timeline bookmarks
 - [x] Live camera view
-- [ ] Secure live view and notifications for the homeowner
+- [x] Secure live view and notifications for the homeowner
 - [ ] Raspberry Pi version
