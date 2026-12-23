@@ -42,6 +42,11 @@ def save_event(event: dict | None) -> None:
         return
     snapshot_name = f"event_{event['id']:03d}.jpg"
     cv2.imwrite(str(SESSION_DIR / snapshot_name), event.pop("snapshot_frame"))
+    clean_frame = event.pop("clean_snapshot_frame", None)
+    if clean_frame is not None:
+        clean_name = f"event_{event['id']:03d}_clean.jpg"
+        cv2.imwrite(str(SESSION_DIR / clean_name), clean_frame)
+        event["clean_snapshot"] = clean_name
     start_seconds = event.pop("start_seconds")
     end_seconds = event.pop("end_seconds")
     start_wall = SESSION_START_WALL + timedelta(seconds=start_seconds)
@@ -87,7 +92,7 @@ def camera_loop() -> None:
             ]
             elapsed = time.monotonic() - SESSION_START_MONO
             recorder.write(frame, elapsed)
-            closed_event = tracker.update(elapsed, detections, annotated)
+            closed_event = tracker.update(elapsed, detections, annotated, frame)
             save_event(closed_event)
             if closed_event is not None:
                 recorder.close()  # finalize segment so the event can play now
@@ -165,6 +170,7 @@ PAGE = """<!doctype html>
     <div id="playhead"></div>
   </div>
   <p id="player-note"></p>
+  <p><a id="clean-link" href="#" target="_blank" hidden>View clean snapshot</a></p>
   <a class="close-btn" href="/events">Close event</a>
 </section>
 
@@ -187,6 +193,13 @@ let currentSegment = null;
 async function openEvent(event) {
   document.getElementById('player-title').textContent =
     'Event #' + event.id + ' - ' + event.types.join(', ');
+  const cleanLink = document.getElementById('clean-link');
+  if (event.clean_snapshot) {
+    cleanLink.href = '/snapshots/' + event.clean_snapshot;
+    cleanLink.hidden = false;
+  } else {
+    cleanLink.hidden = true;
+  }
   if (!event.recording_start) {
     note.textContent = 'This event has no recording. Pick a newer event.';
     return;

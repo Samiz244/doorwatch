@@ -15,20 +15,23 @@ class EventTracker:
     def __init__(self) -> None:
         self._active: dict | None = None
         self._next_id = 1
+        self._clean_snapshot_frame = None
 
     @property
     def is_active(self) -> bool:
         return self._active is not None
 
-    def update(self, now_seconds: float, detections: list, annotated_frame) -> dict | None:
+    def update(self, now_seconds: float, detections: list, annotated_frame, clean_frame=None) -> dict | None:
         """Process one frame. Returns a closed event dict, or None.
 
         detections is a list of (type_name, confidence) pairs.
         annotated_frame is kept as the snapshot if this frame is the
         clearest moment of the event so far.
+        clean_frame is kept from that same moment when provided.
         """
         if detections:
             if self._active is None:
+                self._clean_snapshot_frame = None
                 self._active = {
                     "start_seconds": now_seconds,
                     "last_seen_seconds": now_seconds,
@@ -44,6 +47,7 @@ class EventTracker:
             if best > self._active["peak_confidence"]:
                 self._active["peak_confidence"] = best
                 self._active["snapshot_frame"] = annotated_frame.copy()
+                self._clean_snapshot_frame = clean_frame.copy() if clean_frame is not None else None
             return None
 
         if (
@@ -72,6 +76,8 @@ class EventTracker:
             "end_seconds": round(active["last_seen_seconds"], 2),
             "peak_confidence": round(active["peak_confidence"], 3),
             "snapshot_frame": active["snapshot_frame"],
+            "clean_snapshot_frame": self._clean_snapshot_frame,
         }
+        self._clean_snapshot_frame = None
         self._next_id += 1
         return event

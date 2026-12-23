@@ -32,6 +32,11 @@ def detect_events(input_path: Path, output_dir: Path) -> list[dict]:
             return
         snapshot_name = f"event_{event['id']:03d}.jpg"
         cv2.imwrite(str(output_dir / snapshot_name), event.pop("snapshot_frame"))
+        clean_frame = event.pop("clean_snapshot_frame", None)
+        if clean_frame is not None:
+            clean_name = f"event_{event['id']:03d}_clean.jpg"
+            cv2.imwrite(str(output_dir / clean_name), clean_frame)
+            event["clean_snapshot"] = clean_name
         event["snapshot"] = snapshot_name
         event["video"] = str(input_path)
         events.append(event)
@@ -52,7 +57,7 @@ def detect_events(input_path: Path, output_dir: Path) -> list[dict]:
             )
         ]
         annotated = result.plot() if detections else None
-        save_event(tracker.update(frame_number / fps, detections, annotated))
+        save_event(tracker.update(frame_number / fps, detections, annotated, result.orig_img))
 
     save_event(tracker.close())
 

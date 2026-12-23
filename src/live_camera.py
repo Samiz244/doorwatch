@@ -8,13 +8,13 @@ from pathlib import Path
 import cv2
 from ultralytics import YOLO
 
-from detect_video import CONFIDENCE, MODEL_NAME, TARGET_CLASSES
+from detect_video import CONFIDENCE, MODEL_NAME, TARGET_CLASSES, CAMERA_INDEX
 from event_tracker import EventTracker
 
 
 def main() -> None:
     model = YOLO(MODEL_NAME)
-    capture = cv2.VideoCapture(0)
+    capture = cv2.VideoCapture(CAMERA_INDEX)
     if not capture.isOpened():
         raise RuntimeError(
             "Could not open camera. Check macOS camera permission "
@@ -34,6 +34,11 @@ def main() -> None:
             return
         snapshot_name = f"event_{event['id']:03d}.jpg"
         cv2.imwrite(str(session_dir / snapshot_name), event.pop("snapshot_frame"))
+        clean_frame = event.pop("clean_snapshot_frame", None)
+        if clean_frame is not None:
+            clean_name = f"event_{event['id']:03d}_clean.jpg"
+            cv2.imwrite(str(session_dir / clean_name), clean_frame)
+            event["clean_snapshot"] = clean_name
         start_wall = session_start_wall + timedelta(seconds=event.pop("start_seconds"))
         end_wall = session_start_wall + timedelta(seconds=event.pop("end_seconds"))
         event["start_time"] = start_wall.isoformat(timespec="seconds")
@@ -73,7 +78,7 @@ def main() -> None:
             elapsed = now_mono - session_start_mono
 
             was_active = tracker.is_active
-            save_event(tracker.update(elapsed, detections, annotated))
+            save_event(tracker.update(elapsed, detections, annotated, frame))
             if tracker.is_active and not was_active:
                 print(f"Event started at {datetime.now():%H:%M:%S}")
 
