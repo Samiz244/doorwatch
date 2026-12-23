@@ -53,6 +53,9 @@ yet and must not be exposed to the public internet.
 Each event also saves a clean full-resolution snapshot with no
 detection boxes, linked from the player page as evidence.
 
+Footage is kept for 14 days, oldest deleted first, with a 90 GB
+size cap as a safety net. Deletion runs at startup and hourly,
+and events whose video is deleted are removed from the list.
 
 
 ## Detect events in a video

@@ -20,6 +20,7 @@ from werkzeug.serving import make_server
 from detect_video import CAMERA_INDEX, CONFIDENCE, MODEL_NAME, TARGET_CLASSES
 from event_tracker import EventTracker
 from recorder import SegmentRecorder
+from retention import sweep
 
 app = Flask(__name__)
 
@@ -74,8 +75,14 @@ def camera_loop() -> None:
 
     tracker = EventTracker()
     print(f"Camera running. Events save to {SESSION_DIR}.")
+    last_sweep = time.monotonic()
     try:
         while not stop_event.is_set():
+            if time.monotonic() - last_sweep > 3600:
+                current = recorder.segments[-1]["filename"] if recorder.segments else None
+                protected = {SESSION_DIR / current} if current else set()
+                sweep(Path("data/live"), protected=protected)
+                last_sweep = time.monotonic()
             ok, frame = capture.read()
             if not ok:
                 time.sleep(0.1)
@@ -373,6 +380,7 @@ def recordings(filename):
 
 
 if __name__ == "__main__":
+    sweep(Path("data/live"))
     camera_thread = threading.Thread(target=camera_loop, daemon=True)
     camera_thread.start()
     server = make_server("0.0.0.0", 5050, app, threaded=True)
