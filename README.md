@@ -50,7 +50,8 @@ yet and must not be exposed to the public internet.
 
     python src/web_app.py
 
-
+Each event also saves a clean full-resolution snapshot with no
+detection boxes, linked from the player page as evidence.
 
 
 
